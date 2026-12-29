@@ -2,7 +2,6 @@
   const tauri = window.__TAURI__ || {};
   const core = tauri.core || null;
   const eventApi = tauri.event || null;
-  const windowApi = tauri.window || null;
 
   const listeners = new Map();
   const knownEvents = [
@@ -17,6 +16,7 @@
     'flyout-closed',
     'audio-frame',
     'audio-level',
+        'update-state',
   ];
 
   function emitLocal(channel, payload) {
@@ -129,13 +129,16 @@
         case 'fullscreen-hotkey':
           invokeCommand('fullscreen_hotkey');
           break;
-        case 'set-ignore-mouse-events': {
-          const raw = args[0];
-          const ignore =
-            typeof raw === 'object' && raw !== null ? Boolean(raw.ignore) : Boolean(raw);
-          invokeCommand('set_ignore_cursor_events', { ignore });
-          break;
-        }
+        case 'overlay-hover': {
+                  const raw = args[0];
+                  const rect =
+                    raw && typeof raw === 'object' &&
+                    [raw.left, raw.top, raw.right, raw.bottom].every((n) => Number.isFinite(n))
+                      ? { left: raw.left, top: raw.top, right: raw.right, bottom: raw.bottom }
+                      : null;
+                  invokeCommand('set_overlay_hover', { rect, grabbing: Boolean(args[1]) });
+                  break;
+                }
         case 'media-control': {
           const action = String(args[0] || '').toLowerCase().trim();
           if (action === 'play-pause' || action === 'playpause' || action === 'toggle') {
@@ -168,6 +171,17 @@
         case 'quit-app':
           invokeCommand('quit_app');
           break;
+                case 'update-check':
+                  invokeCommand('update_check');
+                  break;
+                case 'update-install':
+                  invokeCommand('update_install');
+                  break;
+                case 'update-state':
+                  invokeCommand('update_state').then((state) => {
+                    if (state) emitLocal('update-state', state);
+                  });
+                  break;
         default:
           console.warn(`[tauri-bridge] unhandled ipcRenderer.send("${channel}")`);
           break;
@@ -175,21 +189,8 @@
     },
   };
 
-  window.LumnTauriBridge = {
+  window.WinhTauriBridge = {
     ipcRenderer,
     invoke: invokeCommand,
-    getCurrentWindow:
-      windowApi && typeof windowApi.getCurrentWindow === 'function'
-        ? () => windowApi.getCurrentWindow()
-        : () => null,
   };
-
-  if (typeof window.require !== 'function') {
-    window.require = function tauriRequireShim(moduleName) {
-      if (moduleName === 'electron') {
-        return { ipcRenderer };
-      }
-      throw new Error(`Module "${moduleName}" is not available in Winh Tauri`);
-    };
-  }
 })();

@@ -820,6 +820,186 @@
       background: rgba(239, 68, 68, 0.14);
       color: #fca5a5;
     }
+
+    .footer-right {
+      display: flex;
+      align-items: center;
+      gap: 4px;
+      flex-shrink: 0;
+    }
+
+    .update-slot {
+      position: relative;
+      display: inline-flex;
+      align-items: center;
+      min-width: 0;
+    }
+
+    .update-btn {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      height: 24px;
+      padding: 0 8px;
+      border-radius: 6px;
+      border: 1px solid rgba(52, 211, 153, 0.22);
+      background: rgba(52, 211, 153, 0.08);
+      color: var(--green);
+      font-family: inherit;
+      font-size: 11px;
+      font-weight: 550;
+      white-space: nowrap;
+      cursor: pointer;
+      transition: background 0.15s ease, border-color 0.15s ease, color 0.15s ease;
+    }
+
+    .update-btn:hover {
+      background: rgba(52, 211, 153, 0.15);
+      border-color: rgba(52, 211, 153, 0.35);
+    }
+
+    .update-btn .update-dot {
+      width: 6px;
+      height: 6px;
+      border-radius: 50%;
+      background: currentColor;
+      flex-shrink: 0;
+    }
+
+    .update-btn.busy {
+      color: var(--subtext);
+      border-color: rgba(255, 255, 255, 0.12);
+      background: rgba(255, 255, 255, 0.04);
+      cursor: default;
+    }
+
+    .update-btn.busy .update-dot {
+      animation: updatePulse 1s ease-in-out infinite;
+    }
+
+    @keyframes updatePulse {
+      0%, 100% { opacity: 0.35; }
+      50% { opacity: 1; }
+    }
+
+    .update-popover {
+      position: absolute;
+      right: 0;
+      bottom: calc(100% + 10px);
+      width: 286px;
+      padding: 12px 12px 10px;
+      border-radius: 10px;
+      background: rgba(27, 29, 34, 0.98);
+      border: 1px solid var(--border-strong);
+      box-shadow: 0 14px 36px rgba(0, 0, 0, 0.55);
+      opacity: 0;
+      transform: translate3d(0, 6px, 0) scale(0.98);
+      transform-origin: bottom right;
+      pointer-events: none;
+      transition: opacity 0.16s ease, transform 0.16s cubic-bezier(0.16, 1, 0.3, 1);
+      z-index: 20;
+    }
+
+    .update-popover.visible {
+      opacity: 1;
+      transform: translate3d(0, 0, 0) scale(1);
+      pointer-events: auto;
+    }
+
+    .update-popover-head {
+      display: flex;
+      align-items: baseline;
+      justify-content: space-between;
+      gap: 8px;
+      margin-bottom: 6px;
+    }
+
+    .update-popover-title {
+      font-size: 12px;
+      font-weight: 600;
+      color: var(--text);
+    }
+
+    .update-popover-version {
+      font-size: 10px;
+      font-family: ui-monospace, SFMono-Regular, Consolas, monospace;
+      color: var(--muted);
+    }
+
+    .update-popover-notes {
+      font-size: 11px;
+      line-height: 1.45;
+      color: var(--subtext);
+      max-height: 96px;
+      overflow-y: auto;
+      white-space: pre-wrap;
+      word-break: break-word;
+      margin-bottom: 8px;
+    }
+
+    .update-popover-notes::-webkit-scrollbar {
+      width: 3px;
+    }
+
+    .update-popover-notes::-webkit-scrollbar-thumb {
+      background: rgba(255, 255, 255, 0.18);
+      border-radius: 3px;
+    }
+
+    .update-popover-row {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 6px;
+    }
+
+    .update-action {
+      border: 1px solid rgba(52, 211, 153, 0.3);
+      background: rgba(52, 211, 153, 0.12);
+      color: var(--green);
+      border-radius: 6px;
+      padding: 5px 10px;
+      font-family: inherit;
+      font-size: 11px;
+      font-weight: 600;
+      cursor: pointer;
+      transition: background 0.15s ease;
+    }
+
+    .update-action:hover {
+      background: rgba(52, 211, 153, 0.2);
+    }
+
+    .update-action:disabled {
+      opacity: 0.5;
+      cursor: default;
+    }
+
+    .update-minor {
+      border: none;
+      background: transparent;
+      color: var(--muted);
+      font-family: inherit;
+      font-size: 10.5px;
+      cursor: pointer;
+      padding: 4px 4px;
+      border-radius: 5px;
+    }
+
+    .update-minor:hover {
+      color: var(--text);
+    }
+
+    .update-status-line {
+      font-size: 10.5px;
+      color: var(--muted);
+      margin-top: 6px;
+      min-height: 0;
+    }
+
+    .update-popover.confirm .update-popover-row {
+      justify-content: flex-end;
+    }
   </style>
 </head>
 <body>
@@ -1037,7 +1217,25 @@
 
     <div class="footer">
       <div class="footer-meta" id="footer-meta">Music Sync · 2 Colors</div>
-      <button class="btn-quit" id="btn-quit">Quit</button>
+      <div class="footer-right">
+        <div class="update-slot" id="update-slot">
+          <button class="update-btn" id="btn-update" style="display:none;"></button>
+          <div class="update-popover" id="update-popover" role="dialog" aria-label="Software update">
+            <div class="update-popover-head">
+              <span class="update-popover-title" id="update-popover-title">Update available</span>
+              <span class="update-popover-version" id="update-popover-version"></span>
+            </div>
+            <div class="update-popover-notes" id="update-popover-notes" style="display:none;"></div>
+            <div class="update-popover-row">
+              <button class="update-minor" id="btn-update-check">Check for updates</button>
+              <button class="update-action" id="btn-update-later">Later</button>
+              <button class="update-action" id="btn-update-primary">Install</button>
+            </div>
+            <div class="update-status-line" id="update-status-line"></div>
+          </div>
+        </div>
+        <button class="btn-quit" id="btn-quit">Quit</button>
+      </div>
     </div>
   </div>
 
@@ -1045,8 +1243,8 @@
   <script src="./ui/color-utils.js"></script>
   <script src="./ui/color-wheel.js"></script>
   <script>
-    const { ipcRenderer } = require('electron');
-    const ColorUtils = window.LumnColorUtils;
+    const { ipcRenderer } = window.WinhTauriBridge;
+    const ColorUtils = window.WinhColorUtils;
 
     let settings = {
       enabled: true,
@@ -1155,8 +1353,179 @@
     const btnResetPos = document.getElementById('btn-reset-pos');
     const footerMeta = document.getElementById('footer-meta');
 
+    const btnUpdate = document.getElementById('btn-update');
+    const updatePopover = document.getElementById('update-popover');
+    const updatePopoverTitle = document.getElementById('update-popover-title');
+    const updatePopoverVersion = document.getElementById('update-popover-version');
+    const updatePopoverNotes = document.getElementById('update-popover-notes');
+    const btnUpdatePrimary = document.getElementById('btn-update-primary');
+    const btnUpdateLater = document.getElementById('btn-update-later');
+    const btnUpdateCheck = document.getElementById('btn-update-check');
+    const updateStatusLine = document.getElementById('update-status-line');
+
+    const UPDATE_SEEN_KEY = 'winh.updatePromptedVersion';
+    let updateInfo = null;
+    let updateCheckingManually = false;
+    let updatePopoverOpen = false;
+    let flyoutIsOpen = false;
+    let updateInstallRequested = false;
+    let promptedUpdateVersion = null;
+    try {
+      promptedUpdateVersion = localStorage.getItem(UPDATE_SEEN_KEY);
+    } catch (_) {
+      promptedUpdateVersion = null;
+    }
+
+    function isUpdateBusy(status) {
+      return status === 'checking' || status === 'downloading' || status === 'installing';
+    }
+
+    function formatVersionList(info) {
+      const cur = info && info.currentVersion ? `v${info.currentVersion}` : '';
+      const latest = info && info.latestVersion ? `v${info.latestVersion}` : '';
+      if (cur && latest) return `${cur} → ${latest}`;
+      return latest || cur;
+    }
+
+    function renderUpdateUi() {
+      const info = updateInfo;
+      const status = info ? info.status : 'idle';
+      const latest = info && info.latestVersion ? info.latestVersion : '';
+
+      let chipLabel = '';
+      let chipClass = 'update-btn';
+      if (status === 'available' && latest) {
+        chipLabel = `Update v${latest}`;
+      } else if (status === 'checking' && updateCheckingManually) {
+        chipLabel = 'Checking…';
+        chipClass += ' busy';
+      } else if (status === 'downloading') {
+        chipLabel = 'Downloading…';
+        chipClass += ' busy';
+      } else if (status === 'installing') {
+        chipLabel = 'Installing…';
+        chipClass += ' busy';
+      } else if (status === 'error' && updateCheckingManually) {
+        chipLabel = 'Update check failed';
+      }
+
+      btnUpdate.style.display = chipLabel ? 'inline-flex' : 'none';
+      btnUpdate.className = chipClass;
+      if (chipLabel) {
+        btnUpdate.innerHTML = '';
+        const dot = document.createElement('span');
+        dot.className = 'update-dot';
+        const text = document.createElement('span');
+        text.textContent = chipLabel;
+        btnUpdate.appendChild(dot);
+        btnUpdate.appendChild(text);
+        btnUpdate.title = status === 'available' ? `Update v${latest} available` : chipLabel;
+      }
+
+      if (!updatePopoverOpen) return;
+
+      const notes = info && info.notes ? info.notes.trim() : '';
+      let title = 'Check for updates';
+      let showNotes = false;
+      let primaryText = '';
+      let primaryDisabled = true;
+      let showPrimary = false;
+      let laterText = 'Close';
+      let statusText = '';
+
+      if (status === 'available') {
+        title = 'Update available';
+        showNotes = Boolean(notes);
+        primaryText = 'Install update';
+        primaryDisabled = updateInstallRequested;
+        showPrimary = true;
+        laterText = 'Later';
+              statusText = info && info.error ? info.error : '';
+      } else if (status === 'checking') {
+        title = 'Checking for updates';
+        statusText = 'Contacting GitHub…';
+      } else if (status === 'downloading') {
+        title = 'Downloading update';
+        statusText = `Fetching Winh ${latest ? `v${latest}` : 'update'}…`;
+      } else if (status === 'installing') {
+        title = 'Installing update';
+        statusText = 'Winh will restart automatically.';
+      } else if (status === 'up_to_date') {
+        title = 'Winh is up to date';
+        statusText = `You're on the latest version${info && info.currentVersion ? ` (v${info.currentVersion})` : ''}.`;
+      } else if (status === 'error') {
+        title = "Couldn't check for updates";
+        statusText = info && info.error ? info.error : 'Something went wrong.';
+      } else {
+        statusText = 'Checks quietly in the background.';
+      }
+
+      updatePopoverTitle.textContent = title;
+      updatePopoverVersion.textContent = formatVersionList(info);
+      updatePopoverNotes.textContent = showNotes ? notes : '';
+      updatePopoverNotes.style.display = showNotes ? 'block' : 'none';
+      btnUpdatePrimary.textContent = primaryText;
+      btnUpdatePrimary.style.display = showPrimary ? 'inline-block' : 'none';
+      btnUpdatePrimary.disabled = primaryDisabled;
+      btnUpdateLater.textContent = laterText;
+      updateStatusLine.textContent = statusText;
+      updateStatusLine.style.display = statusText ? 'block' : 'none';
+      btnUpdateCheck.style.display = showPrimary || status === 'downloading' || status === 'installing' ? 'none' : 'inline-block';
+      btnUpdateCheck.textContent = status === 'error' ? 'Try again' : 'Check for updates';
+      btnUpdateCheck.disabled = isUpdateBusy(status);
+      updatePopover.classList.toggle('confirm', status === 'available');
+    }
+
+    function setUpdatePopover(open) {
+      updatePopoverOpen = Boolean(open);
+      updatePopover.classList.toggle('visible', updatePopoverOpen);
+      renderUpdateUi();
+    }
+
+    function promptUpdateIfNeeded() {
+      const info = updateInfo;
+      if (!info || info.status !== 'available' || !info.latestVersion) return;
+      if (promptedUpdateVersion === info.latestVersion) return;
+      promptedUpdateVersion = info.latestVersion;
+      try {
+        localStorage.setItem(UPDATE_SEEN_KEY, promptedUpdateVersion);
+      } catch (_) {}
+      setUpdatePopover(true);
+    }
+
+    btnUpdate.addEventListener('click', () => {
+      const status = updateInfo ? updateInfo.status : 'idle';
+      if (status === 'downloading' || status === 'installing' || status === 'checking') return;
+      setUpdatePopover(!updatePopoverOpen);
+    });
+
+    btnUpdateLater.addEventListener('click', () => {
+      setUpdatePopover(false);
+    });
+
+    btnUpdateCheck.addEventListener('click', () => {
+      updateCheckingManually = true;
+      updateInstallRequested = false;
+      renderUpdateUi();
+      ipcRenderer.send('update-check');
+    });
+
+    btnUpdatePrimary.addEventListener('click', () => {
+      const status = updateInfo ? updateInfo.status : '';
+      if (status !== 'available') return;
+      updateInstallRequested = true;
+      renderUpdateUi();
+      ipcRenderer.send('update-install');
+    });
+
+    window.addEventListener('keydown', (e) => {
+      if (e.key === 'Escape' && updatePopoverOpen) {
+        setUpdatePopover(false);
+      }
+    });
+
     // Dual Circular RGB Color Wheels
-    const wheel1 = new window.LumnColorWheel({
+    const wheel1 = new window.WinhColorWheel({
       canvas: document.getElementById('wheel-canvas-1'),
       brightnessSlider: document.getElementById('bright-1'),
       swatchEl: document.getElementById('swatch-1'),
@@ -1175,7 +1544,7 @@
       }
     });
 
-    const wheel2 = new window.LumnColorWheel({
+    const wheel2 = new window.WinhColorWheel({
       canvas: document.getElementById('wheel-canvas-2'),
       brightnessSlider: document.getElementById('bright-2'),
       swatchEl: document.getElementById('swatch-2'),
@@ -1595,15 +1964,38 @@
     });
 
     ipcRenderer.on('flyout-opened', () => {
+      flyoutIsOpen = true;
       flyoutShell.classList.remove('animate-in');
       void flyoutShell.offsetWidth;
       flyoutShell.classList.add('animate-in');
+      if (!updateInfo) ipcRenderer.send('update-state');
+      promptUpdateIfNeeded();
     });
 
     ipcRenderer.on('flyout-closed', () => {
+      flyoutIsOpen = false;
       flushPendingUpdate();
       flyoutShell.classList.remove('animate-in');
       if (flyoutContent) flyoutContent.scrollTop = 0;
+      if (updatePopoverOpen) setUpdatePopover(false);
+    });
+
+    ipcRenderer.on('update-state', (_e, incoming) => {
+      if (!incoming) return;
+      const wasAvailable = updateInfo && updateInfo.status === 'available' &&
+        updateInfo.latestVersion === incoming.latestVersion;
+      updateInfo = incoming;
+      if (incoming.status !== 'checking' && incoming.status !== 'error') {
+        updateCheckingManually = false;
+              if (incoming.status === 'available') updateInstallRequested = false;
+      }
+      if (incoming.status === 'installing') {
+        setUpdatePopover(false);
+      }
+      renderUpdateUi();
+      if (!wasAvailable && incoming.status === 'available' && flyoutIsOpen && !updatePopoverOpen) {
+        promptUpdateIfNeeded();
+      }
     });
 
     ipcRenderer.on('media-update', (_e, data) => {
@@ -1646,6 +2038,7 @@
 
     renderAllUI();
     ipcRenderer.send('settings-ready');
+    ipcRenderer.send('update-state');
   </script>
 </body>
 </html>

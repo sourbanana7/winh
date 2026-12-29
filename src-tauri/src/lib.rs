@@ -2,18 +2,20 @@ mod artwork;
 mod audio;
 mod monitor;
 mod smtc;
+mod updater;
 mod window_manager;
 
 use artwork::{LookupService, SettingsStore};
 use audio::AudioController;
 use monitor::get_optimal_audio_interval_ms;
 use smtc::{now_unix_ms, SmtcController};
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::sync::{Arc, Mutex};
 use tauri::Manager;
+use updater::{spawn_update_checks, Updater};
 use window_manager::{
-    ensure_settings_window, handle_media_update, setup_tray, spawn_phase_sync_loop,
-    sync_audio_meter_activity, sync_overlay_windows, AppState,
+    ensure_settings_window, handle_media_update, setup_tray, spawn_overlay_hit_test_loop,
+    spawn_phase_sync_loop, sync_audio_meter_activity, sync_overlay_windows, AppState,
 };
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
@@ -63,22 +65,31 @@ pub fn run() {
                 last_hotkey_ms: Mutex::new(0),
                 overlay_windows: Mutex::new(HashMap::new()),
                 is_quitting: Mutex::new(false),
+                widget_rects: Mutex::new(HashMap::new()),
+                overlay_bounds: Mutex::new(HashMap::new()),
+                cursor_events_ignored: Mutex::new(HashMap::new()),
+                cursor_force_interactive: Mutex::new(HashSet::new()),
             });
 
             *state_cell.lock().unwrap() = Some(Arc::clone(&state));
             app.manage(Arc::clone(&state));
 
+            let updater = Arc::new(Updater::new(app_data_dir.join("updates")));
+            app.manage(Arc::clone(&updater));
+
             sync_overlay_windows(&app_handle, &state);
             ensure_settings_window(&app_handle, &state);
             setup_tray(&app_handle, &state);
             sync_audio_meter_activity(&app_handle, &state);
+            spawn_overlay_hit_test_loop(app_handle.clone(), Arc::clone(&state));
+            spawn_update_checks(app_handle.clone(), updater);
             spawn_phase_sync_loop(app_handle, state);
 
             Ok(())
         })
         .invoke_handler(tauri::generate_handler![
             monitor::get_displays,
-            window_manager::set_ignore_cursor_events,
+            window_manager::set_overlay_hover,
             window_manager::overlay_ready,
             window_manager::fullscreen_ready,
             window_manager::settings_ready,
@@ -95,6 +106,9 @@ pub fn run() {
             window_manager::minimize_fullscreen,
             window_manager::toggle_fullscreen_mode,
             window_manager::quit_app,
+            updater::update_state,
+            updater::update_check,
+            updater::update_install,
         ])
         .run(tauri::generate_context!())
         .expect("error while running Winh Tauri application");

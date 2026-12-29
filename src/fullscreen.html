@@ -530,7 +530,7 @@
 
   <script src="./tauri-bridge.js"></script>
   <script>
-    const { ipcRenderer } = require('electron');
+    const { ipcRenderer } = window.WinhTauriBridge;
 
     const btnExit = document.getElementById('btn-exit');
     const btnMinimize = document.getElementById('btn-minimize');
@@ -584,7 +584,8 @@
       isSynced: false,
       syncedLyrics: [],
       lineEls: [],
-      activeIdx: -99
+      activeIdx: -99,
+      layoutFocusIdx: -1
     };
 
     let activeBackdropSlot = 'a';
@@ -839,28 +840,37 @@
       lyricsTrack.textContent = '';
       lyricsState.lineEls = [];
       lyricsState.activeIdx = -99;
+      lyricsState.layoutFocusIdx = -1;
       manualBrowseOffset = 0;
       isManualBrowsing = false;
       lyricsStage.classList.remove('browsing');
 
-      lines.forEach((line) => {
+      const fragment = document.createDocumentFragment();
+      lines.forEach((line, index) => {
         const btn = document.createElement('button');
         btn.type = 'button';
         btn.className = 'fs-lyric-line dist-far';
+        btn.dataset.lyricIndex = String(index);
         btn.textContent = line.text;
-        btn.addEventListener('click', () => {
-          btn.blur();
-          isManualBrowsing = false;
-          manualBrowseOffset = 0;
-          lyricsStage.classList.remove('browsing');
-          commitSeek(line.time);
-        });
-        lyricsTrack.appendChild(btn);
+        fragment.appendChild(btn);
         lyricsState.lineEls.push(btn);
       });
+      lyricsTrack.appendChild(fragment);
 
       requestAnimationFrame(() => updateSyncedLayout(lyricsState.activeIdx));
     }
+
+    lyricsTrack.addEventListener('click', (e) => {
+      const lineEl = e.target.closest('button.fs-lyric-line');
+      if (!lineEl || !lyricsTrack.contains(lineEl)) return;
+      const line = lyricsState.syncedLyrics[Number(lineEl.dataset.lyricIndex)];
+      if (!line) return;
+      lineEl.blur();
+      isManualBrowsing = false;
+      manualBrowseOffset = 0;
+      lyricsStage.classList.remove('browsing');
+      commitSeek(line.time);
+    });
 
     function updateSyncedLayout(activeIdx) {
       const els = lyricsState.lineEls;
@@ -869,26 +879,31 @@
       const stageH = lyricsStage.clientHeight || window.innerHeight * 0.68;
       const focusIdx = activeIdx >= 0 ? activeIdx : 0;
 
-      for (let i = 0; i < els.length; i++) {
+      const oldStart = Math.max(0, lyricsState.layoutFocusIdx - 3);
+      const oldEnd = Math.min(els.length - 1, lyricsState.layoutFocusIdx + 3);
+      for (let i = oldStart; i <= oldEnd; i++) {
+        els[i].className = 'fs-lyric-line dist-far';
+      }
+
+      const newStart = Math.max(0, focusIdx - 3);
+      const newEnd = Math.min(els.length - 1, focusIdx + 3);
+      for (let i = newStart; i <= newEnd; i++) {
         const el = els[i];
         const diff = i - focusIdx;
         const abs = Math.abs(diff);
-
-        el.classList.remove('dist-0', 'dist-1', 'dist-2', 'dist-3', 'dist-far');
         if (activeIdx < 0 && i === 0) {
-          el.classList.add('dist-1');
+          el.className = 'fs-lyric-line dist-1';
         } else if (abs === 0) {
-          el.classList.add('dist-0');
+          el.className = 'fs-lyric-line dist-0';
         } else if (abs === 1) {
-          el.classList.add('dist-1');
+          el.className = 'fs-lyric-line dist-1';
         } else if (abs === 2) {
-          el.classList.add('dist-2');
+          el.className = 'fs-lyric-line dist-2';
         } else if (abs === 3) {
-          el.classList.add('dist-3');
-        } else {
-          el.classList.add('dist-far');
+          el.className = 'fs-lyric-line dist-3';
         }
       }
+      lyricsState.layoutFocusIdx = focusIdx;
 
       const targetEl = els[focusIdx];
       if (!targetEl) return;
@@ -1124,14 +1139,17 @@
       if (lyricsState.isSynced && lyricsState.syncedLyrics.length > 0) {
         const lines = lyricsState.syncedLyrics;
         const syncPos = estimatedPos + 0.15;
-        let activeIdx = -1;
-        for (let i = 0; i < lines.length; i++) {
-          if (lines[i].time <= syncPos) {
-            activeIdx = i;
+        let low = 0;
+        let high = lines.length;
+        while (low < high) {
+          const middle = low + Math.floor((high - low) / 2);
+          if (lines[middle].time <= syncPos) {
+            low = middle + 1;
           } else {
-            break;
+            high = middle;
           }
         }
+        const activeIdx = low - 1;
         if (activeIdx !== lyricsState.activeIdx) {
           lyricsState.activeIdx = activeIdx;
           updateSyncedLayout(activeIdx);

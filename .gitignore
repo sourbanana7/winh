@@ -1,4 +1,4 @@
-# Dependencies & Electron runtime
+# Dependencies
 node_modules/
 
 # Build & packaging outputs

@@ -2,6 +2,26 @@
 
 All notable changes and fixes to **Winh** are documented in this file.
 
+## [1.0.4] - 2026-12-29
+
+_First tagged release of the Rust + Tauri v2 rewrite (builds on the v1.0.3 migration tag)._
+
+### Fixed
+
+- **System hang when creating windows**: Overlay, flyout, and fullscreen webview windows are now built off the main thread, avoiding the WebView2 main-thread deadlock that froze the app when opening the tray flyout or entering fullscreen lyrics.
+- **Mini player could not be interacted with**: The overlay window stays click-through everywhere except the widget itself, using a native Rust cursor hit-test loop instead of Tauri's global ignore-cursor flag, so the floating mini player can be clicked, hovered, and dragged again.
+- **Fullscreen display handoff**: Corrected the display borrow at the fullscreen window call sites so the crate compiles cleanly, and hardened display switching metrics.
+
+### Added
+
+- **Discreet GitHub updates**: `src-tauri/src/updater.rs` quietly polls the latest GitHub release (first check shortly after launch, then every 6 hours). When a newer version exists, a small update chip appears in the flyout footer; nothing installs or nags on its own. Choosing to update downloads the release asset, verifies its size and SHA-256 digest, and either launches the setup installer in passive update mode (`/P /UPDATE /R`) or swaps the portable executable after exit. Prompt is shown once per version.
+
+### Changed
+
+- Optimized playback paths: binary search for the active lyric line, batched `DocumentFragment` rendering with delegated click handling in fullscreen lyrics, incremental ±3 line active-class updates, and a `MAX_BACKING_PIXELS` cap in the rim renderer to bound GPU memory on high-DPI multi-monitor setups.
+- Removed all leftover Electron-era naming, headers, shims, and unused packaging dependencies; internal globals are now consistently `Winh*`.
+- Refreshed README, CHANGELOG, and license metadata; User-Agent strings now derive from the crate version.
+
 ## [1.0.2] - 2026-11-25
 
 ### Fixed & Added
@@ -16,7 +36,7 @@ All notable changes and fixes to **Winh** are documented in this file.
      - Exposed `displayFrequency` via `getDisplayInfoList()` and `display-config` IPC per overlay/fullscreen window.
      - Updated `WasapiAudioMeter.cs` to use `Stopwatch`-measured `dt` time-normalized exponential smoothing (`1 - Math.Exp(-rate * dt)`) and added live `INTERVAL:<ms>` stdin updates via `audioMeterService.setIntervalMs()`.
      - Added `getOptimalAudioIntervalMs()` (`8 ms` for `>= 110 Hz`, `12 ms` for `>= 70 Hz`, `16 ms` for `60 Hz`).
-     - Added `setTargetRefreshRate(hz)` and rolling VSync delta tracking (`effectiveHz`) to `LumnRimRenderer`, fixed wake-up first-frame `dt` (`1 / targetHz`), replaced `style.width` progress updates with GPU-composited `transform: scaleX(...)`, and displayed monitor refresh rates (`@ <Hz>`) in the tray flyout selector and footer.
+     - Added `setTargetRefreshRate(hz)` and rolling VSync delta tracking (`effectiveHz`) to `WinhRimRenderer`, fixed wake-up first-frame `dt` (`1 / targetHz`), replaced `style.width` progress updates with GPU-composited `transform: scaleX(...)`, and displayed monitor refresh rates (`@ <Hz>`) in the tray flyout selector and footer.
 
 3. **Unified Multi-Monitor Perimeter Glow & Single-Display Widget (`monitorLayout.js`, `index.js`, `rim-renderer.js`, `overlay.html`, `settings.html`)**
    - **Problem:** Spanning multiple monitors previously drew isolated 4-sided glows on every display (creating unwanted glow along shared internal monitor seams), let mixed-Hz displays drift out of color phase, and duplicated the floating album cover widget across every monitor.
@@ -32,4 +52,4 @@ All notable changes and fixes to **Winh** are documented in this file.
 
 ## [1.0.0] - 2026-11-12
 
-- Initial Windows release of **Winh** (rebranded from Lumn Windows): WebGL2 continuous bezel edge bleed, WASAPI loopback audio capture, Spotify & browser SMTC detection, automatic web album cover fallback, LRCLIB synced lyrics, Fullscreen Lyrics mode, draggable floating mini player with minimize-to-pill, and Windows tray flyout controls.
+- Initial Windows release of **Winh**: WebGL2 continuous bezel edge bleed, WASAPI loopback audio capture, Spotify & browser SMTC detection, automatic web album cover fallback, LRCLIB synced lyrics, Fullscreen Lyrics mode, draggable floating mini player with minimize-to-pill, and Windows tray flyout controls.

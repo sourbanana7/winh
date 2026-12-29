@@ -1,11 +1,10 @@
-// d:/Antigravity/lumn-windows/src/ui/color-utils.js
 (function (root, factory) {
   const api = factory();
   if (typeof module !== 'undefined' && module.exports) {
     module.exports = api;
   }
   if (root) {
-    root.LumnColorUtils = api;
+    root.WinhColorUtils = api;
   }
 })(typeof window !== 'undefined' ? window : globalThis, function () {
   'use strict';

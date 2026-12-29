@@ -8,7 +8,7 @@ use crate::monitor::{
     get_primary_or_target_display, get_target_displays, DisplayInfo,
 };
 use crate::smtc::{now_unix_ms, MediaPayload, SmtcCommand, SmtcController};
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
 use std::collections::{HashMap, HashSet};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
@@ -37,6 +37,15 @@ struct PhaseSyncPayload {
     timestamp: i64,
 }
 
+#[derive(Serialize, Deserialize, Clone, Default)]
+#[serde(rename_all = "camelCase")]
+pub struct WidgetRect {
+    pub left: f64,
+    pub top: f64,
+    pub right: f64,
+    pub bottom: f64,
+}
+
 pub struct AppState {
     pub app_start_epoch_ms: u64,
     pub settings: Mutex<SettingsStore>,
@@ -56,6 +65,10 @@ pub struct AppState {
     pub last_hotkey_ms: Mutex<i64>,
     pub overlay_windows: Mutex<HashMap<String, String>>,
     pub is_quitting: Mutex<bool>,
+    pub widget_rects: Mutex<HashMap<String, WidgetRect>>,
+        pub overlay_bounds: Mutex<HashMap<String, (i32, i32, f64)>>,
+    pub cursor_events_ignored: Mutex<HashMap<String, bool>>,
+    pub cursor_force_interactive: Mutex<HashSet<String>>,
 }
 
 fn overlay_label_for(display_id: &str, is_primary_target: bool) -> String {
@@ -70,7 +83,21 @@ fn overlay_label_for(display_id: &str, is_primary_target: bool) -> String {
     }
 }
 
-fn configure_overlay_window(win: &WebviewWindow, disp: &DisplayInfo) {
+fn apply_overlay_cursor_passthrough(win: &WebviewWindow, state: &Arc<AppState>, ignore: bool) {
+    let label = win.label().to_string();
+    let changed = {
+        let mut map = state.cursor_events_ignored.lock().unwrap();
+        let changed = map.get(&label).copied() != Some(ignore);
+        map.insert(label, ignore);
+        changed
+    };
+    if changed {
+        let _ = win.set_ignore_cursor_events(ignore);
+    }
+}
+
+fn configure_overlay_window(win: &WebviewWindow, disp: &DisplayInfo, state: &Arc<AppState>) {
+    let label = win.label().to_string();
     let _ = win.set_skip_taskbar(true);
     let _ = win.set_always_on_top(true);
     let _ = win.set_position(Position::Physical(PhysicalPosition::new(
@@ -81,7 +108,97 @@ fn configure_overlay_window(win: &WebviewWindow, disp: &DisplayInfo) {
         disp.phys_width.max(1) as u32,
         disp.phys_height.max(1) as u32,
     )));
-    let _ = win.set_ignore_cursor_events(true);
+    state
+        .overlay_bounds
+        .lock()
+        .unwrap()
+        .insert(label.clone(), (disp.phys_x, disp.phys_y, disp.scale_factor));
+    state
+        .cursor_force_interactive
+        .lock()
+        .unwrap()
+        .remove(&label);
+    apply_overlay_cursor_passthrough(win, state, true);
+}
+
+fn overlay_pointer_hits_widget(
+    label: &str,
+    rects: &HashMap<String, WidgetRect>,
+    bounds: &HashMap<String, (i32, i32, f64)>,
+    cursor_x: i32,
+    cursor_y: i32,
+) -> bool {
+    let Some(rect) = rects.get(label) else {
+        return false;
+    };
+    let Some(&(x, y, scale)) = bounds.get(label) else {
+        return false;
+    };
+    let left = x as f64 + rect.left * scale;
+    let right = x as f64 + rect.right * scale;
+    let top = y as f64 + rect.top * scale;
+    let bottom = y as f64 + rect.bottom * scale;
+    cursor_x as f64 >= left
+        && cursor_x as f64 <= right
+        && cursor_y as f64 >= top
+        && cursor_y as f64 <= bottom
+}
+
+pub fn spawn_overlay_hit_test_loop(app: AppHandle, state: Arc<AppState>) {
+    std::thread::Builder::new()
+        .name("winh-overlay-hit-test".to_string())
+        .spawn(move || {
+            let mut handles: HashMap<String, WebviewWindow> = HashMap::new();
+            loop {
+                std::thread::sleep(Duration::from_millis(16));
+                if *state.is_quitting.lock().unwrap() {
+                    break;
+                }
+
+                let labels: Vec<String> = {
+                    let map = state.overlay_windows.lock().unwrap();
+                    map.values().cloned().collect()
+                };
+                if labels.is_empty() {
+                    handles.clear();
+                    continue;
+                }
+                if handles.len() != labels.len()
+                    || labels.iter().any(|l| !handles.contains_key(l))
+                {
+                    handles.clear();
+                    for label in &labels {
+                        if let Some(win) = app.get_webview_window(label) {
+                            handles.insert(label.clone(), win);
+                        }
+                    }
+                }
+
+                let interactive = {
+                    let s = state.settings.lock().unwrap().get();
+                    s.enabled && s.widget_visible && !s.fullscreen_lyrics
+                };
+                let cursor = get_cursor_dip_or_phys();
+                let forced: HashSet<String> = state
+                    .cursor_force_interactive
+                    .lock()
+                    .unwrap()
+                    .clone();
+                let rects = state.widget_rects.lock().unwrap().clone();
+                let bounds = state.overlay_bounds.lock().unwrap().clone();
+
+                for label in labels {
+                    let Some(win) = handles.get(&label) else {
+                        continue;
+                    };
+                    let hits = interactive
+                        && overlay_pointer_hits_widget(&label, &rects, &bounds, cursor.x, cursor.y);
+                    let ignore = !hits && !forced.contains(&label);
+                    apply_overlay_cursor_passthrough(win, &state, ignore);
+                }
+            }
+        })
+        .ok();
 }
 
 pub fn sync_overlay_windows(app: &AppHandle, state: &Arc<AppState>) {
@@ -119,37 +236,62 @@ pub fn sync_overlay_windows(app: &AppHandle, state: &Arc<AppState>) {
     }
 
     let mut next_map = HashMap::new();
+    let mut pending: Vec<(String, DisplayInfo)> = Vec::new();
+
     for (lbl, disp) in desired {
         if let Some(existing) = app.get_webview_window(&lbl) {
-            configure_overlay_window(&existing, &disp);
-            let cfg = build_display_config(&disp, &s.display_id, state.app_start_epoch_ms);
-            let _ = app.emit_to(&lbl, "display-config", &cfg);
-        } else {
-            if let Ok(win) = WebviewWindowBuilder::new(
-                app,
-                &lbl,
-                WebviewUrl::App("overlay.html".into()),
-            )
-            .title("Winh Overlay")
-            .transparent(true)
-            .decorations(false)
-            .always_on_top(true)
-            .skip_taskbar(true)
-            .shadow(false)
-            .resizable(false)
-            .focused(false)
-            .visible(true)
-            .position(disp.x as f64, disp.y as f64)
-            .inner_size(disp.width.max(1) as f64, disp.height.max(1) as f64)
-            .build()
-            {
-                configure_overlay_window(&win, &disp);
+            configure_overlay_window(&existing, &disp, state);
+                let cfg = build_display_config(&disp, &s.display_id, state.app_start_epoch_ms);
+                let _ = app.emit_to(&lbl, "display-config", &cfg);
+            } else {
+                pending.push((lbl.clone(), disp.clone()));
             }
-        }
-        next_map.insert(disp.id.clone(), lbl);
+            next_map.insert(disp.id.clone(), lbl);
     }
 
-    *state.overlay_windows.lock().unwrap() = next_map;
+    *state.overlay_windows.lock().unwrap() = next_map.clone();
+
+    // Creating a webview on Windows deadlocks the main thread when called from a
+    // synchronous command or event handler, so build them off the caller thread.
+    if !pending.is_empty() {
+        let app_bg = app.clone();
+        let state_bg = Arc::clone(state);
+        std::thread::spawn(move || {
+            for (lbl, disp) in pending {
+                build_overlay_window(&app_bg, &state_bg, &lbl, &disp);
+            }
+        });
+    }
+}
+
+fn build_overlay_window(
+    app: &AppHandle,
+    state: &Arc<AppState>,
+    label: &str,
+    disp: &DisplayInfo,
+) {
+    if app.get_webview_window(label).is_some() {
+        return;
+    }
+    if let Ok(win) = WebviewWindowBuilder::new(app, label, WebviewUrl::App("overlay.html".into()))
+        .title("Winh Overlay")
+        .transparent(true)
+        .decorations(false)
+        .always_on_top(true)
+        .skip_taskbar(true)
+        .shadow(false)
+        .resizable(false)
+        .focused(false)
+        .visible(true)
+        .position(disp.x as f64, disp.y as f64)
+        .inner_size(disp.width.max(1) as f64, disp.height.max(1) as f64)
+        .build()
+    {
+        configure_overlay_window(&win, disp, state);
+        let s = state.settings.lock().unwrap().get();
+        let cfg = build_display_config(disp, &s.display_id, state.app_start_epoch_ms);
+        let _ = app.emit_to(label, "display-config", &cfg);
+    }
 }
 
 pub fn broadcast_overlays<T: Serialize>(app: &AppHandle, state: &Arc<AppState>, event: &str, payload: &T) {
@@ -287,31 +429,31 @@ pub fn ensure_settings_window(app: &AppHandle, state: &Arc<AppState>) -> Option<
         .visible(false)
         .inner_size(376.0, 580.0);
 
-    let win = builder.build().ok()?;
-    let _ = win.set_position(Position::Physical(PhysicalPosition::new(x, y)));
-    let _ = win.set_size(Size::Physical(PhysicalSize::new(w, h)));
+    if let Ok(win) = builder.build() {
+        let _ = win.set_position(Position::Physical(PhysicalPosition::new(x, y)));
+        let _ = win.set_size(Size::Physical(PhysicalSize::new(w, h)));
 
-    win.on_window_event(move |event| match event {
-        WindowEvent::Focused(false) => {
-            *state_clone.last_blur_ms.lock().unwrap() = now_unix_ms();
-            hide_flyout_window(&app_clone);
-        }
-        WindowEvent::CloseRequested { api, .. } => {
-            if !*state_clone.is_quitting.lock().unwrap() {
-                api.prevent_close();
+        win.on_window_event(move |event| match event {
+            WindowEvent::Focused(false) => {
+                *state_clone.last_blur_ms.lock().unwrap() = now_unix_ms();
                 hide_flyout_window(&app_clone);
             }
-        }
-        _ => {}
-    });
+            WindowEvent::CloseRequested { api, .. } => {
+                if !*state_clone.is_quitting.lock().unwrap() {
+                    api.prevent_close();
+                    hide_flyout_window(&app_clone);
+                }
+            }
+            _ => {}
+        });
 
-    Some(win)
+        return Some(win);
+    }
+
+    None
 }
 
-pub fn show_flyout_window(app: &AppHandle, state: &Arc<AppState>, anchor: Option<(i32, i32)>) {
-    let Some(win) = ensure_settings_window(app, state) else {
-        return;
-    };
+fn show_flyout_window_existing(app: &AppHandle, state: &Arc<AppState>, win: &WebviewWindow, anchor: Option<(i32, i32)>) {
     let (x, y, w, h) = compute_flyout_physical_bounds(anchor);
     let _ = win.set_position(Position::Physical(PhysicalPosition::new(x, y)));
     let _ = win.set_size(Size::Physical(PhysicalSize::new(w, h)));
@@ -324,9 +466,25 @@ pub fn show_flyout_window(app: &AppHandle, state: &Arc<AppState>, anchor: Option
         let _ = app.emit_to("settings", "media-update", &media);
     }
     let _ = app.emit_to("settings", "flyout-opened", ());
-
     let _ = win.show();
     let _ = win.set_focus();
+}
+
+pub fn show_flyout_window(app: &AppHandle, state: &Arc<AppState>, anchor: Option<(i32, i32)>) {
+    if let Some(win) = app.get_webview_window("settings") {
+        show_flyout_window_existing(app, state, &win, anchor);
+        return;
+    }
+
+    // Flyout window construction must not run on the main thread.
+    let app_bg = app.clone();
+    let state_bg = Arc::clone(state);
+    std::thread::spawn(move || {
+        let Some(win) = ensure_settings_window(&app_bg, &state_bg) else {
+            return;
+        };
+        show_flyout_window_existing(&app_bg, &state_bg, &win, anchor);
+    });
 }
 
 pub fn hide_flyout_window(app: &AppHandle) {
@@ -353,18 +511,41 @@ fn apply_fullscreen_display(win: &WebviewWindow, disp: &DisplayInfo) {
 
 pub fn open_fullscreen_window(app: &AppHandle, state: &Arc<AppState>) {
     hide_flyout_window(app);
-    let s = state.settings.lock().unwrap().get();
-    let disp = get_primary_or_target_display(&s.display_id);
-
     if let Some(win) = app.get_webview_window("fullscreen") {
-        if let Some(d) = disp.as_ref() {
-            apply_fullscreen_display(&win, d);
+        if let Some(d) = get_primary_or_target_display(
+            &state.settings.lock().unwrap().get().display_id,
+        ) {
+            apply_fullscreen_display(&win, &d);
         }
         let _ = win.show();
         let _ = win.set_focus();
         sync_audio_meter_activity(app, state);
         return;
     }
+
+    // Webview window creation deadlocks if done on the main thread.
+    let app_bg = app.clone();
+    let state_bg = Arc::clone(state);
+    std::thread::spawn(move || {
+        create_fullscreen_window(&app_bg, &state_bg);
+    });
+}
+
+fn create_fullscreen_window(app: &AppHandle, state: &Arc<AppState>) {
+    if let Some(win) = app.get_webview_window("fullscreen") {
+        if let Some(d) = get_primary_or_target_display(
+            &state.settings.lock().unwrap().get().display_id,
+        ) {
+            apply_fullscreen_display(&win, &d);
+        }
+        let _ = win.show();
+        let _ = win.set_focus();
+        sync_audio_meter_activity(app, state);
+        return;
+    }
+
+    let s = state.settings.lock().unwrap().get();
+    let disp = get_primary_or_target_display(&s.display_id);
 
     let (x, y, w, h) = disp
         .as_ref()
@@ -1035,10 +1216,30 @@ pub fn shutdown_app(app: &AppHandle, state: &Arc<AppState>) {
 }
 
 #[tauri::command]
-pub fn set_ignore_cursor_events(window: tauri::Window, ignore: bool) -> Result<(), String> {
-    window
-        .set_ignore_cursor_events(ignore)
-        .map_err(|e| e.to_string())
+pub fn set_overlay_hover(
+    window: tauri::Window,
+    state: State<'_, Arc<AppState>>,
+    rect: Option<WidgetRect>,
+    grabbing: bool,
+) {
+    let label = window.label().to_string();
+    let mut rects = state.widget_rects.lock().unwrap();
+    match rect {
+        Some(r) => {
+            rects.insert(label.clone(), r);
+        }
+        None => {
+            rects.remove(&label);
+        }
+    }
+    drop(rects);
+    if let Ok(mut forced) = state.cursor_force_interactive.lock() {
+        if grabbing {
+            forced.insert(label);
+        } else {
+            forced.remove(&label);
+        }
+    }
 }
 
 #[tauri::command]

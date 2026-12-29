@@ -1,17 +1,18 @@
-// d:/Antigravity/lumn-windows/src/ui/rim-renderer.js
 (function (root, factory) {
-  const utils = (root && root.LumnColorUtils)
-    ? root.LumnColorUtils
+  const utils = (root && root.WinhColorUtils)
+    ? root.WinhColorUtils
     : (typeof module !== 'undefined' && module.exports ? require('./color-utils') : null);
   const api = factory(utils);
   if (typeof module !== 'undefined' && module.exports) {
     module.exports = api;
   }
   if (root) {
-    root.LumnRimRenderer = api;
+    root.WinhRimRenderer = api;
   }
 })(typeof window !== 'undefined' ? window : globalThis, function (ColorUtils) {
   'use strict';
+
+  const MAX_BACKING_PIXELS = 4_000_000;
 
   const VERTEX_SHADER_SRC = `#version 300 es
 precision highp float;
@@ -295,7 +296,7 @@ void main() {
    * Single-pass WebGL2 signed-distance rim glow renderer with automatic
    * lightweight Canvas2D gradient fallback and smart idle/static sleep.
    */
-  class LumnRimRenderer {
+  class WinhRimRenderer {
     /**
      * @param {HTMLCanvasElement} canvas
      */
@@ -458,7 +459,14 @@ void main() {
     resize(width, height, devicePixelRatio = 1) {
       const w = Math.max(1, Math.floor(width));
       const h = Math.max(1, Math.floor(height));
-      const dpr = Math.min(devicePixelRatio || 1, 2);
+      const requestedDpr = Math.min(devicePixelRatio || 1, 2);
+      const requestedRenderScale = Math.min(
+        requestedDpr,
+        Math.sqrt(MAX_BACKING_PIXELS / (w * h))
+      );
+      const backingWidth = Math.max(1, Math.floor(w * requestedRenderScale));
+      const backingHeight = Math.max(1, Math.floor(h * requestedRenderScale));
+      const dpr = Math.min(backingWidth / w, backingHeight / h);
 
       if (w === this.width && h === this.height && dpr === this.dpr) return;
 
@@ -466,8 +474,8 @@ void main() {
       this.height = h;
       this.dpr = dpr;
 
-      this.canvas.width = Math.round(w * dpr);
-      this.canvas.height = Math.round(h * dpr);
+      this.canvas.width = backingWidth;
+      this.canvas.height = backingHeight;
       this.canvas.style.width = `${w}px`;
       this.canvas.style.height = `${h}px`;
 
@@ -929,5 +937,5 @@ void main() {
     }
   }
 
-  return LumnRimRenderer;
+  return WinhRimRenderer;
 });

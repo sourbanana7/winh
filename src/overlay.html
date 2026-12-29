@@ -613,10 +613,10 @@
   <script src="./ui/color-utils.js"></script>
   <script src="./ui/rim-renderer.js"></script>
   <script>
-    const { ipcRenderer } = require('electron');
+    const { ipcRenderer } = window.WinhTauriBridge;
 
     const canvas = document.getElementById('rim-canvas');
-    const rimRenderer = new window.LumnRimRenderer(canvas);
+    const rimRenderer = new window.WinhRimRenderer(canvas);
 
     const widgetWrapper = document.getElementById('widget-wrapper');
     const glassCard = document.getElementById('glass-card');
@@ -742,19 +742,8 @@
 
     let showWidget = true;
 
-    let lastIgnoreMouse = true;
-    let isPointerInsideWidget = false;
     let isDraggingWidget = false;
-
-    function setIgnoreMouse(ignore) {
-      if (ignore === lastIgnoreMouse) return;
-      lastIgnoreMouse = ignore;
-      if (ignore) {
-        ipcRenderer.send('set-ignore-mouse-events', true, { forward: true });
-      } else {
-        ipcRenderer.send('set-ignore-mouse-events', false);
-      }
-    }
+    let hoverReportRaf = null;
 
     function isWidgetVisibleOnScreen() {
       return Boolean(
@@ -766,60 +755,41 @@
       );
     }
 
-    function syncMousePassthroughFromCoords(clientX, clientY) {
-      if (isDraggingWidget) {
-        setIgnoreMouse(false);
+    function reportWidgetRect(immediate = false) {
+      const send = () => {
+        hoverReportRaf = null;
+        if (!isWidgetVisibleOnScreen()) {
+          ipcRenderer.send('overlay-hover', null, isDraggingWidget);
+          return;
+        }
+        const rect = widgetWrapper.getBoundingClientRect();
+        if (rect.width <= 0 || rect.height <= 0) {
+          ipcRenderer.send('overlay-hover', null, isDraggingWidget);
+          return;
+        }
+        const pad = 4;
+        ipcRenderer.send(
+          'overlay-hover',
+          {
+            left: rect.left - pad,
+            top: rect.top - pad,
+            right: rect.right + pad,
+            bottom: rect.bottom + pad
+          },
+          isDraggingWidget
+        );
+      };
+      if (immediate) {
+        if (hoverReportRaf !== null) {
+          cancelAnimationFrame(hoverReportRaf);
+          hoverReportRaf = null;
+        }
+        send();
         return;
       }
-      if (!isWidgetVisibleOnScreen()) {
-        isPointerInsideWidget = false;
-        setIgnoreMouse(true);
-        return;
-      }
-      const rect = widgetWrapper.getBoundingClientRect();
-      const pad = 4;
-      const inside =
-        clientX >= rect.left - pad &&
-        clientX <= rect.right + pad &&
-        clientY >= rect.top - pad &&
-        clientY <= rect.bottom + pad;
-      isPointerInsideWidget = inside;
-      setIgnoreMouse(!inside);
+      if (hoverReportRaf !== null) return;
+      hoverReportRaf = requestAnimationFrame(send);
     }
-
-    widgetWrapper.addEventListener('mouseenter', () => {
-      if (!isWidgetVisibleOnScreen()) return;
-      isPointerInsideWidget = true;
-      setIgnoreMouse(false);
-    });
-
-    widgetWrapper.addEventListener('mouseleave', (e) => {
-      if (isDraggingWidget) return;
-      isPointerInsideWidget = false;
-      syncMousePassthroughFromCoords(e.clientX, e.clientY);
-    });
-
-    window.addEventListener('mousemove', (e) => {
-      if (isPointerInsideWidget || isDraggingWidget || isWidgetVisibleOnScreen()) {
-        syncMousePassthroughFromCoords(e.clientX, e.clientY);
-      }
-    });
-
-    window.addEventListener('blur', () => {
-      if (isDraggingWidget) {
-        finishWidgetDrag();
-      } else {
-        isPointerInsideWidget = false;
-        setIgnoreMouse(true);
-      }
-    });
-
-    document.addEventListener('mouseleave', () => {
-      if (!isDraggingWidget) {
-        isPointerInsideWidget = false;
-        setIgnoreMouse(true);
-      }
-    });
 
     function clampWidgetPosition(x, y) {
       const w = widgetWrapper.offsetWidth || 376;
@@ -846,6 +816,7 @@
         widgetWrapper.style.right = '40px';
         widgetWrapper.style.bottom = '48px';
       }
+      reportWidgetRect();
     }
 
     let dragState = null;
@@ -857,7 +828,7 @@
       }
       e.preventDefault();
       isDraggingWidget = true;
-      setIgnoreMouse(false);
+            reportWidgetRect(true);
 
       const rect = widgetWrapper.getBoundingClientRect();
       dragState = {
@@ -889,12 +860,15 @@
       widgetWrapper.style.bottom = 'auto';
       widgetWrapper.style.left = `${clamped.x}px`;
       widgetWrapper.style.top = `${clamped.y}px`;
+      reportWidgetRect();
     });
 
     if (typeof ResizeObserver !== 'undefined') {
       const widgetResizeObserver = new ResizeObserver(() => {
         if (!isDraggingWidget && currentSettings.widgetPosition) {
           applyWidgetPosition(currentSettings.widgetPosition);
+        } else {
+          reportWidgetRect();
         }
       });
       widgetResizeObserver.observe(widgetWrapper);
@@ -918,13 +892,14 @@
         currentSettings.widgetPosition = pos;
         ipcRenderer.send('update-settings', { widgetPosition: pos });
       }
-      if (e && Number.isFinite(e.clientX) && Number.isFinite(e.clientY)) {
-        syncMousePassthroughFromCoords(e.clientX, e.clientY);
-      } else {
-        isPointerInsideWidget = false;
-        setIgnoreMouse(true);
-      }
+      reportWidgetRect(true);
     }
+
+    window.addEventListener('blur', () => {
+      if (isDraggingWidget) {
+        finishWidgetDrag();
+      }
+    });
 
     glassCard.addEventListener('pointerup', finishWidgetDrag);
     glassCard.addEventListener('pointercancel', finishWidgetDrag);
@@ -972,10 +947,7 @@
         if (!isDraggingWidget) {
           applyWidgetPosition(currentSettings.widgetPosition);
         }
-        if (isPointerInsideWidget) {
-          const rect = widgetWrapper.getBoundingClientRect();
-          if (rect.width === 0 && rect.height === 0) setIgnoreMouse(true);
-        }
+              reportWidgetRect(true);
       });
     }
 
@@ -1050,8 +1022,7 @@
       );
       widgetWrapper.classList.toggle('hidden', !shouldShow);
       if (!shouldShow) {
-        isPointerInsideWidget = false;
-        setIgnoreMouse(true);
+              reportWidgetRect(true);
       }
 
       lyricsBox.classList.toggle('collapsed', !currentSettings.lyricsVisible);
@@ -1060,6 +1031,7 @@
         if (!isDraggingWidget) {
           applyWidgetPosition(currentSettings.widgetPosition);
         }
+              reportWidgetRect(true);
       });
     }
 
@@ -1281,14 +1253,17 @@
       if (lyricsState.isSynced && lyricsState.syncedLyrics.length > 0 && currentSettings.lyricsVisible) {
         const lines = lyricsState.syncedLyrics;
         const syncPos = estimatedPos + 0.15;
-        let activeIdx = -1;
-        for (let i = 0; i < lines.length; i++) {
-          if (lines[i].time <= syncPos) {
-            activeIdx = i;
+        let low = 0;
+        let high = lines.length;
+        while (low < high) {
+          const middle = low + Math.floor((high - low) / 2);
+          if (lines[middle].time <= syncPos) {
+            low = middle + 1;
           } else {
-            break;
+            high = middle;
           }
         }
+        const activeIdx = low - 1;
 
         if (activeIdx !== lyricsState.lastActiveIdx) {
           lyricsState.lastActiveIdx = activeIdx;

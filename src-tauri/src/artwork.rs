@@ -7,7 +7,7 @@ use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
-const USER_AGENT: &str = "WinhTauri/1.0.2 (https://github.com/sourbanana7/winh)";
+const USER_AGENT: &str = concat!("WinhTauri/", env!("CARGO_PKG_VERSION"), " (https://github.com/sourbanana7/winh)");
 const MEMORY_CACHE_MAX: usize = 100;
 const DISK_CACHE_MAX: usize = 80;
 const NEGATIVE_TTL_MS: i64 = 10 * 60 * 1000;

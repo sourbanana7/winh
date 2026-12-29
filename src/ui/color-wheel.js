@@ -1,14 +1,13 @@
-// d:/Antigravity/lumn-windows/src/ui/color-wheel.js
 (function (root, factory) {
-  const utils = (root && root.LumnColorUtils)
-    ? root.LumnColorUtils
+  const utils = (root && root.WinhColorUtils)
+    ? root.WinhColorUtils
     : (typeof module !== 'undefined' && module.exports ? require('./color-utils') : null);
   const api = factory(utils);
   if (typeof module !== 'undefined' && module.exports) {
     module.exports = api;
   }
   if (root) {
-    root.LumnColorWheel = api;
+    root.WinhColorWheel = api;
   }
 })(typeof window !== 'undefined' ? window : globalThis, function (ColorUtils) {
   'use strict';
@@ -16,7 +15,7 @@
   /**
    * Interactive circular HSV hue/saturation wheel + brightness slider + hex input.
    */
-  class LumnColorWheel {
+  class WinhColorWheel {
     /**
      * @param {Object} opts
      * @param {HTMLCanvasElement} opts.canvas
@@ -309,5 +308,5 @@
     }
   }
 
-  return LumnColorWheel;
+  return WinhColorWheel;
 });
